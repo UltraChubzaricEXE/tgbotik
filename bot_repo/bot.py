@@ -55,8 +55,8 @@ async def main() -> None:
     dp.update.outer_middleware(LoggingMiddleware())
 
     dp.include_router(handlers_start.router)
-    dp.include_router(handlers_menu.router)
     dp.include_router(handlers_booking.router)
+    dp.include_router(handlers_menu.router)
 
     # Наполняем демонстрационными данными (идемпотентно)
     try:
