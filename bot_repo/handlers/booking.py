@@ -10,7 +10,7 @@ router = Router()
 
 @router.message(F.text == "Записаться на тренировку")
 async def start_booking(message: Message, state, repo, trainer_service):
-    client = await ClientService(repo).register(message.from_user.id, message.from_user.first_name or "К")
+    client, _ = await ClientService(repo).register(message.from_user.id, message.from_user.first_name or "К")
     if not client:
         await message.answer("Не удалось зарегистрировать пользователя.", reply_markup=main_menu_kb())
         return
@@ -97,7 +97,7 @@ async def confirm(message: Message, state, repo):
     text = message.text.strip().lower()
     if text in ("да", "yes", "подтвердить", "👍"):
         d = await state.get_data()
-        client = await ClientService(repo).register(
+        client, _ = await ClientService(repo).register(
             message.from_user.id, message.from_user.first_name or "К")
         try:
             workout = await WorkoutService(repo).enroll(
@@ -125,7 +125,7 @@ async def cb_workout(callback: CallbackQuery, repo):
     if workout is None:
         await callback.answer("Тренировка не найдена", show_alert=True)
         return
-    client = await ClientService(repo).register(
+    client, _ = await ClientService(repo).register(
         callback.from_user.id, callback.from_user.first_name or "К")
     enrolled = any(c.id == client.id for c in workout.clients)
     text = (
@@ -141,7 +141,7 @@ async def cb_workout(callback: CallbackQuery, repo):
 @router.callback_query(F.data.startswith("enroll:"))
 async def cb_enroll(callback: CallbackQuery, repo):
     workout_id = int(callback.data.split(":")[1])
-    client = await ClientService(repo).register(callback.from_user.id, callback.from_user.first_name or "К")
+    client, _ = await ClientService(repo).register(callback.from_user.id, callback.from_user.first_name or "К")
     sub = await repo.subscription_for_client(client.id)
     if sub is None or not sub.is_valid:
         await callback.message.edit_text(
@@ -164,7 +164,7 @@ async def cb_enroll(callback: CallbackQuery, repo):
 @router.callback_query(F.data.startswith("unenroll:"))
 async def cb_unenroll(callback: CallbackQuery, repo):
     workout_id = int(callback.data.split(":")[1])
-    client = await ClientService(repo).register(callback.from_user.id, callback.from_user.first_name or "К")
+    client, _ = await ClientService(repo).register(callback.from_user.id, callback.from_user.first_name or "К")
     try:
         workout = await WorkoutService(repo).cancel_enroll(workout_id, client.id)
     except ValueError as e:
