@@ -8,13 +8,8 @@ from states.booking import BookingStates
 router = Router()
 
 
-def get_repo(data: dict):
-    return data["repo"]
-
-
 @router.message(F.text == "Записаться на тренировку")
-async def start_booking(message: Message, state, data: dict):
-    repo = get_repo(data)
+async def start_booking(message: Message, state, repo, trainer_service):
     client = await ClientService(repo).register(message.from_user.id, message.from_user.first_name or "К")
     if not client:
         await message.answer("Не удалось зарегистрировать пользователя.", reply_markup=main_menu_kb())
@@ -32,7 +27,7 @@ async def start_booking(message: Message, state, data: dict):
             "Выберите тренера или отправьте его номер:")
     await message.answer(text, reply_markup=cancel_kb())
     # Показываем тренеров
-    trainers = await data["trainer_service"].list()
+    trainers = await trainer_service.list()
     lines = ["Список тренеров:"]
     for t in trainers:
         lines.append(f"{t.id}. {t.name} — {t.specialty}")
@@ -40,13 +35,13 @@ async def start_booking(message: Message, state, data: dict):
 
 
 @router.message(BookingStates.choosing_trainer)
-async def choose_trainer(message: Message, state, data: dict):
+async def choose_trainer(message: Message, state, repo):
     raw = message.text.strip()
     if not raw.isdigit():
         await message.answer("Пожалуйста, выберите тренера числом (например, 1).",
                              reply_markup=cancel_kb())
         return
-    trainer = await data["trainer_service"].repo.get_trainer(int(raw))
+    trainer = await repo.get_trainer(int(raw))
     if trainer is None:
         await message.answer("Тренер с таким номером не найден. Попробуйте ещё раз.",
                              reply_markup=cancel_kb())
@@ -54,17 +49,17 @@ async def choose_trainer(message: Message, state, data: dict):
     await state.update_data(trainer_id=trainer.id)
     await state.set_state(BookingStates.choosing_workout)
     await message.answer("Шаг 2 из 4 — выберите тренировку:", reply_markup=cancel_kb())
-    workouts = await data["workout_service"].available()
+    workouts = await WorkoutService(repo).available()
     await message.answer("Доступные тренировки:", reply_markup=workouts_kb(workouts))
 
 
 @router.message(BookingStates.choosing_workout)
-async def choose_workout(message: Message, state, data: dict):
+async def choose_workout(message: Message, state, repo):
     raw = message.text.strip()
     if not raw.isdigit():
         await message.answer("Выберите тренировку числом.")
         return
-    workout = await data["workout_service"].get(int(raw))
+    workout = await WorkoutService(repo).get(int(raw))
     if workout is None:
         await message.answer("Тренировка не найдена.")
         return
@@ -98,14 +93,14 @@ async def enter_date(message: Message, state):
 
 
 @router.message(BookingStates.confirming)
-async def confirm(message: Message, state, data: dict):
+async def confirm(message: Message, state, repo):
     text = message.text.strip().lower()
     if text in ("да", "yes", "подтвердить", "👍"):
         d = await state.get_data()
-        client = await ClientService(get_repo(data)).register(
+        client = await ClientService(repo).register(
             message.from_user.id, message.from_user.first_name or "К")
         try:
-            workout = await WorkoutService(get_repo(data)).enroll(
+            workout = await WorkoutService(repo).enroll(
                 int(d["workout_id"]), client.id)
         except ValueError as e:
             await message.answer(f"Не удалось записаться: {e}", reply_markup=main_menu_kb())
@@ -124,13 +119,13 @@ async def confirm(message: Message, state, data: dict):
 
 # --- Callback-запись с Inline-кнопки ---
 @router.callback_query(F.data.startswith("workout:"))
-async def cb_workout(callback: CallbackQuery, data: dict):
+async def cb_workout(callback: CallbackQuery, repo):
     workout_id = int(callback.data.split(":")[1])
-    workout = await WorkoutService(get_repo(data)).get(workout_id)
+    workout = await WorkoutService(repo).get(workout_id)
     if workout is None:
         await callback.answer("Тренировка не найдена", show_alert=True)
         return
-    client = await ClientService(get_repo(data)).register(
+    client = await ClientService(repo).register(
         callback.from_user.id, callback.from_user.first_name or "К")
     enrolled = any(c.id == client.id for c in workout.clients)
     text = (
@@ -144,9 +139,8 @@ async def cb_workout(callback: CallbackQuery, data: dict):
 
 
 @router.callback_query(F.data.startswith("enroll:"))
-async def cb_enroll(callback: CallbackQuery, data: dict):
+async def cb_enroll(callback: CallbackQuery, repo):
     workout_id = int(callback.data.split(":")[1])
-    repo = get_repo(data)
     client = await ClientService(repo).register(callback.from_user.id, callback.from_user.first_name or "К")
     sub = await repo.subscription_for_client(client.id)
     if sub is None or not sub.is_valid:
@@ -168,9 +162,8 @@ async def cb_enroll(callback: CallbackQuery, data: dict):
 
 
 @router.callback_query(F.data.startswith("unenroll:"))
-async def cb_unenroll(callback: CallbackQuery, data: dict):
+async def cb_unenroll(callback: CallbackQuery, repo):
     workout_id = int(callback.data.split(":")[1])
-    repo = get_repo(data)
     client = await ClientService(repo).register(callback.from_user.id, callback.from_user.first_name or "К")
     try:
         workout = await WorkoutService(repo).cancel_enroll(workout_id, client.id)
@@ -184,18 +177,17 @@ async def cb_unenroll(callback: CallbackQuery, data: dict):
 
 # --- Пагинация тренировок/тренеров ---
 @router.callback_query(F.data.startswith("wpage:"))
-async def cb_wpage(callback: CallbackQuery, data: dict):
+async def cb_wpage(callback: CallbackQuery, repo):
     page = int(callback.data.split(":")[1])
-    workouts = await WorkoutService(get_repo(data)).available()
+    workouts = await WorkoutService(repo).available()
     await callback.message.edit_text("Расписание:", reply_markup=workouts_kb(workouts, page))
     await callback.answer()
 
 
 @router.callback_query(F.data.startswith("tpage:"))
-async def cb_tpage(callback: CallbackQuery, data: dict):
+async def cb_tpage(callback: CallbackQuery, trainer_service):
     page = int(callback.data.split(":")[1])
-    trainers = await data["trainer_service"].list()
-    # переиспользуем список тренеров
+    trainers = await trainer_service.list()
     await callback.message.edit_text(
         "Тренеры:", reply_markup=__import__("keyboards.menu", fromlist=["trainers_kb"]).trainers_kb(trainers, page))
     await callback.answer()

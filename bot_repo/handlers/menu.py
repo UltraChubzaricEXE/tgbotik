@@ -9,6 +9,7 @@ from keyboards.menu import (
 )
 from services.service import SubscriptionService, WorkoutService, ClientService
 from states.booking import BookingStates
+from database.repository import Repository
 
 router = Router()
 
@@ -37,8 +38,8 @@ async def msg_help(message: Message):
 
 
 @router.callback_query(F.data == "schedule")
-async def cb_schedule(callback: CallbackQuery, data: dict):
-    workouts = await WorkoutService(data["repo"]).available()
+async def cb_schedule(callback: CallbackQuery, repo: Repository):
+    workouts = await WorkoutService(repo).available()
     if not workouts:
         await callback.message.edit_text("Сейчас нет доступных тренировок.", reply_markup=menu_kb())
         await callback.answer()
@@ -50,8 +51,7 @@ async def cb_schedule(callback: CallbackQuery, data: dict):
 
 
 @router.callback_query(F.data == "myworkouts")
-async def cb_myworkouts(callback: CallbackQuery, data: dict):
-    repo = data["repo"]
+async def cb_myworkouts(callback: CallbackQuery, repo: Repository):
     client = await ClientService(repo).register(callback.from_user.id, "Клиент")
     recs = [
         w for w in await WorkoutService(repo).available()
@@ -69,8 +69,7 @@ async def cb_myworkouts(callback: CallbackQuery, data: dict):
 
 
 @router.callback_query(F.data == "mysubscription")
-async def cb_subscription(callback: CallbackQuery, data: dict):
-    repo = data["repo"]
+async def cb_subscription(callback: CallbackQuery, repo: Repository):
     client = await ClientService(repo).register(callback.from_user.id, "Клиент")
     sub, issue = await SubscriptionService(repo).get_valid(client.id)
     if sub is None:
@@ -98,10 +97,10 @@ async def cb_search(callback: CallbackQuery, state):
 
 
 @router.message(F.text)
-async def do_search(message: Message, state, data: dict):
+async def do_search(message: Message, state, repo: Repository):
     if await state.get_state() != "search_wait":
         return
-    results = await WorkoutService(data["repo"]).search(message.text.strip())
+    results = await WorkoutService(repo).search(message.text.strip())
     await state.clear()
     if not results:
         await message.answer("По запросу ничего не найдено.", reply_markup=main_menu_kb())
@@ -113,8 +112,7 @@ async def do_search(message: Message, state, data: dict):
 
 
 @router.message(F.text == "📋 Мои тренировки")
-async def msg_myworkouts(message: Message, data: dict):
-    repo = data["repo"]
+async def msg_myworkouts(message: Message, repo: Repository):
     client = await ClientService(repo).register(message.from_user.id, message.from_user.first_name or "К")
     recs = [
         w for w in await WorkoutService(repo).available()
@@ -128,8 +126,7 @@ async def msg_myworkouts(message: Message, data: dict):
 
 
 @router.message(F.text == "💳 Мой абонемент")
-async def msg_subscription(message: Message, data: dict):
-    repo = data["repo"]
+async def msg_subscription(message: Message, repo: Repository):
     client = await ClientService(repo).register(message.from_user.id, message.from_user.first_name or "К")
     sub, issue = await SubscriptionService(repo).get_valid(client.id)
     if sub is None:

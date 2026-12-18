@@ -9,13 +9,8 @@ from database.repository import Repository
 router = Router()
 
 
-def get_repo(data: dict) -> Repository:
-    return data["repo"]
-
-
 @router.message(CommandStart())
-async def cmd_start(message: Message, data: dict):
-    repo = get_repo(data)
+async def cmd_start(message: Message, repo: Repository):
     await ClientService(repo).register(message.from_user.id, message.from_user.first_name or "Клиент")
     await message.answer(
         "🏋️ Добро пожаловать в бот фитнес-клуба!\n\n"
@@ -52,7 +47,7 @@ async def cmd_cancel(message: Message, state):
 
 @router.message(Command("menu"))
 @router.message(F.text == "🏋️ Расписание")
-async def cmd_menu(message: Message, data: dict):
+async def cmd_menu(message: Message):
     await message.answer("Главное меню:", reply_markup=main_menu_kb())
     await message.answer(
         "Выберите раздел:",
